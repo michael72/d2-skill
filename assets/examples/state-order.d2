@@ -1,0 +1,44 @@
+title: "Order Lifecycle" {
+  shape: text
+  near: top-center
+  style.font-size: 28
+  style.bold: true
+}
+
+direction: right
+
+classes: {
+  pseudo: {
+    shape: circle
+    width: 20
+    label: ""
+    style.fill: "#333333"
+  }
+  final: {
+    shape: circle
+    width: 20
+    label: ""
+    style.fill: "#333333"
+    style.double-border: true
+  }
+  state: {style.border-radius: 12}
+}
+
+start: {class: pseudo}
+Pending: {class: state}
+Paid: {class: state}
+Shipped: {class: state}
+Delivered: {class: state}
+Cancelled: {class: state}
+Refunded: {class: state}
+end: {class: final}
+
+start -> Pending
+Pending -> Paid: payment_received
+Pending -> Cancelled: cancel
+Paid -> Shipped: dispatch
+Shipped -> Delivered: confirm
+Paid -> Refunded: refund
+Delivered -> end
+Cancelled -> end
+Refunded -> end

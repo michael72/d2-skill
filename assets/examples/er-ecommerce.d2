@@ -1,0 +1,53 @@
+title: "E-commerce Schema" {
+  shape: text
+  near: top-center
+  style.font-size: 28
+  style.bold: true
+}
+
+direction: right
+
+customer: {
+  shape: sql_table
+  id: int {constraint: primary_key}
+  name: varchar
+  email: varchar {constraint: unique}
+}
+
+order: {
+  shape: sql_table
+  id: int {constraint: primary_key}
+  customer_id: int {constraint: foreign_key}
+  total: decimal
+  status: varchar
+}
+
+line_item: {
+  shape: sql_table
+  id: int {constraint: primary_key}
+  order_id: int {constraint: foreign_key}
+  product_id: int {constraint: foreign_key}
+  qty: int
+}
+
+product: {
+  shape: sql_table
+  id: int {constraint: primary_key}
+  name: varchar
+  price: decimal
+}
+
+# Column-to-column foreign keys. Use <-> so BOTH crow's-foot ends are drawn
+# (with -> d2 ignores source-arrowhead).
+order.customer_id <-> customer.id: places {
+  source-arrowhead.shape: cf-many
+  target-arrowhead.shape: cf-one-required
+}
+line_item.order_id <-> order.id: contains {
+  source-arrowhead.shape: cf-many-required
+  target-arrowhead.shape: cf-one-required
+}
+line_item.product_id <-> product.id: appears in {
+  source-arrowhead.shape: cf-many
+  target-arrowhead.shape: cf-one-required
+}
