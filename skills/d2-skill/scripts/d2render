@@ -1,0 +1,169 @@
+#!/usr/bin/env bash
+# d2render - thin, agent-friendly wrapper around the `d2` CLI.
+#
+# Mirrors the interface of `pumlcli` (plantuml-skill):
+#   - reads D2 source from a file or STDIN
+#   - writes SVG / PNG / TXT to a file or STDOUT
+#   - validates the produced bytes and exits non-zero on any failure
+#   - picks the theme from D2_COLOR_MODE (light|dark) unless D2_THEME is set
+#   - falls back to rsvg-convert / ImageMagick for PNG when d2's own PNG
+#     export is unavailable (older d2 versions need a Chromium download)
+
+set -euo pipefail
+
+usage() {
+  cat <<'EOF'
+Usage: d2render [-f input.d2] [-o output.<type>] [-t <type>] [-l <layout>] [-- <extra d2 args>]
+
+Renders D2 source through the local `d2` CLI.
+
+  -f <file>    read D2 source from <file> (default: STDIN)
+  -o <file>    write result to <file>; its extension selects the output
+               type (default: STDOUT)
+  -t <type>    output type: one of svg, png or txt; takes precedence over the
+               extension of -o (default: txt)
+  -l <layout>  layout engine: dagre, elk or tala (default: $D2_LAYOUT or dagre)
+  -c           check only: validate the source, render nothing
+  -h           show this help
+
+  Everything after `--` is passed to `d2` unchanged (e.g. -- --sketch --pad 20).
+
+Environment:
+  D2_COLOR_MODE  light (default) or dark - selects the default theme
+  D2_THEME       explicit theme id (see `d2 themes`); overrides D2_COLOR_MODE
+  D2_LAYOUT      default layout engine
+  D2_PAD         padding in pixels (d2 default: 100)
+
+Examples:
+  d2render -f diagram.d2 -o diagram.svg
+  cat diagram.d2 | d2render -t png > diagram.png
+  echo 'a -> b: hello' | d2render
+  d2render -c -f diagram.d2
+
+  this one will give an error output (exit code 1):
+  echo 'a -> ' | d2render
+    -> err: ... connection missing destination
+EOF
+}
+
+die() { echo "d2render: $*" >&2; exit 1; }
+
+command -v d2 >/dev/null 2>&1 || die "d2 not found - install it: curl -fsSL https://d2lang.com/install.sh | sh -s --"
+
+infile=""
+outfile=""
+type=""
+layout="${D2_LAYOUT:-}"
+check_only=0
+extra=()
+
+while [ $# -gt 0 ]; do
+  case "$1" in
+    -f) infile="${2:?-f needs a file}"; shift 2 ;;
+    -o) outfile="${2:?-o needs a file}"; shift 2 ;;
+    -t) type="${2:?-t needs a type}"; shift 2 ;;
+    -l) layout="${2:?-l needs a layout}"; shift 2 ;;
+    -c) check_only=1; shift ;;
+    -h|--help) usage; exit 0 ;;
+    --) shift; extra=("$@"); break ;;
+    *) usage >&2; die "unknown argument: $1" ;;
+  esac
+done
+
+if [ -z "$type" ]; then
+  if [ -n "$outfile" ] && [[ "$outfile" == *.* ]]; then
+    type="${outfile##*.}"
+  else
+    type="txt"
+  fi
+fi
+type="$(printf '%s' "$type" | tr '[:upper:]' '[:lower:]')"
+case "$type" in
+  svg|png|txt) ;;
+  *) die "unsupported output type '$type' (use svg, png or txt)" ;;
+esac
+
+work="$(mktemp -d "${TMPDIR:-/tmp}/d2render.XXXXXX")"
+trap 'rm -rf "$work"' EXIT
+
+src="$work/input.d2"
+if [ -n "$infile" ]; then
+  [ -f "$infile" ] || die "input file not found: $infile"
+  # Render from the source's own directory so relative imports (...@brand) and
+  # icon paths resolve as the author intended.
+  src="$(cd "$(dirname "$infile")" && pwd)/$(basename "$infile")"
+else
+  cat > "$src"
+fi
+[ -s "$src" ] || die "empty D2 source"
+
+# --- validate -------------------------------------------------------------
+if ! d2 validate "$src" >"$work/validate.log" 2>&1; then
+  sed -E "s#[^ :]*d2render\.[A-Za-z0-9]+/input\.d2#<stdin>#g" "$work/validate.log" >&2
+  exit 1
+fi
+if [ "$check_only" -eq 1 ]; then
+  echo "ok" >&2
+  exit 0
+fi
+
+# --- build d2 arguments ---------------------------------------------------
+args=()
+[ -n "$layout" ] && args+=(--layout "$layout")
+# A theme set in the source (vars.d2-config.theme-id / dark-theme-id) wins:
+# CLI flags would override it, so only add --theme when the source has none.
+if [ -z "${D2_THEME:-}" ] && ! grep -qE '^[[:space:]]*(theme-id|dark-theme-id)[[:space:]]*:' "$src"; then
+  case "${D2_COLOR_MODE:-light}" in
+    dark) args+=(--theme 200) ;;   # Dark Mauve
+    light|"") args+=(--theme 0) ;; # Neutral Default
+    *) die "D2_COLOR_MODE must be 'light' or 'dark'" ;;
+  esac
+fi
+# Multi-board sources (layers/scenarios/steps) would make d2 write a directory
+# of files. Render only the root board unless the caller picks a board
+# (--target) or wants an animation (--animate-interval) that bundles them.
+case " ${extra[*]+"${extra[*]}"} " in
+  *" --target"*|*" --animate-interval"*) ;;
+  *) args+=(--target "") ;;
+esac
+args+=("${extra[@]+"${extra[@]}"}")
+
+render() { # render <out-file>
+  # </dev/null: never block on d2's interactive "install Chromium?" prompt.
+  d2 "${args[@]}" "$src" "$1" </dev/null >"$work/d2.log" 2>&1
+}
+
+out="$work/out.$type"
+if [ "$type" = "png" ]; then
+  if ! render "$out" || [ ! -s "$out" ]; then
+    # Fallback: render SVG, then rasterize it with a local converter.
+    rm -f "$out"
+    render "$work/out.svg" || { sed -E "s#[^ :]*d2render\.[A-Za-z0-9]+/input\.d2#<stdin>#g" "$work/d2.log" >&2; exit 1; }
+    if command -v rsvg-convert >/dev/null 2>&1; then
+      rsvg-convert -f png -z 2 "$work/out.svg" -o "$out"
+    elif command -v magick >/dev/null 2>&1; then
+      magick -density 192 "$work/out.svg" "$out"
+    elif command -v convert >/dev/null 2>&1; then
+      convert -density 192 "$work/out.svg" "$out"
+    else
+      die "PNG export failed: d2 cannot render PNG here (needs Chromium) and no rsvg-convert/ImageMagick is installed. Use SVG instead."
+    fi
+  fi
+else
+  render "$out" || { sed -E "s#[^ :]*d2render\.[A-Za-z0-9]+/input\.d2#<stdin>#g" "$work/d2.log" >&2; exit 1; }
+fi
+
+# --- check the produced bytes ---------------------------------------------
+[ -s "$out" ] || die "renderer produced an empty $type file"
+case "$type" in
+  svg) head -c 200 "$out" | grep -qE '^(<\?xml|<svg)' || die "output is not an SVG" ;;
+  png) [ "$(head -c 8 "$out" | od -An -tx1 | tr -d ' \n')" = "89504e470d0a1a0a" ] || die "output is not a PNG" ;;
+esac
+
+if [ -n "$outfile" ]; then
+  mkdir -p "$(dirname "$outfile")"
+  cat "$out" > "$outfile"  # respects the caller's umask
+  echo "d2render: wrote $outfile" >&2
+else
+  cat "$out"
+fi

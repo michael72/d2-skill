@@ -1,0 +1,26 @@
+title: "OAuth 2.0 Authorization Code Flow" {
+  shape: text
+  near: top-center
+  style.font-size: 28
+  style.bold: true
+}
+
+shape: sequence_diagram
+
+# Declaration order = left-to-right order of the lifelines
+user: User {shape: person}
+client: Client App
+auth: Auth Server
+resource: Resource Server
+
+user -> client: Click "Login"
+# Messages to auth.authorize / auth.token draw activation boxes (spans)
+client -> auth.authorize: Redirect to /authorize
+auth.authorize -> user: Login & consent prompt
+user -> auth.authorize: Approve
+auth.authorize -> client: Redirect with auth code {style.stroke-dash: 3}
+client -> auth.token: POST /token (code + secret)
+auth.token -> client: access_token + refresh_token {style.stroke-dash: 3}
+client -> resource.get: GET /resource (Bearer token)
+resource.get -> client: 200 OK + data {style.stroke-dash: 3}
+client -> user: Show protected data {style.stroke-dash: 3}

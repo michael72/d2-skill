@@ -1,0 +1,38 @@
+title: "CI/CD Pipeline" {
+  shape: text
+  near: top-center
+  style.font-size: 28
+  style.bold: true
+}
+
+direction: down
+
+classes: {
+  terminal: {shape: oval; style.fill: "#D3D3D3"}
+  step: {style.border-radius: 8; style.fill: "#AED6F1"}
+  decision: {shape: diamond; style.fill: "#F9E79F"}
+  bad: {style.border-radius: 8; style.fill: "#F1948A"}
+}
+
+start: Start {class: terminal}
+push: Push to main {class: step}
+test: Run unit tests {class: step}
+tests_ok: Tests pass? {class: decision}
+build: Build image {class: step}
+registry: Push to registry {class: step}
+staging: Deploy to staging {class: step}
+smoke_ok: Smoke tests OK? {class: decision}
+prod: Promote to production {class: step; style.fill: "#A9DFBF"}
+rollback: Rollback {class: bad}
+notify: Notify developer {class: bad}
+stop: Stop {class: terminal}
+
+start -> push -> test -> tests_ok
+tests_ok -> build: yes
+tests_ok -> notify: no
+build -> registry -> staging -> smoke_ok
+smoke_ok -> prod: yes
+smoke_ok -> rollback: no
+prod -> stop
+rollback -> stop
+notify -> stop

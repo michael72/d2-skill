@@ -1,0 +1,62 @@
+title: "Microservices E-Commerce Architecture" {
+  shape: text
+  near: top-center
+  style.font-size: 28
+  style.bold: true
+}
+
+direction: down
+
+classes: {
+  client: {shape: person; style.fill: "#AED6F1"}
+  service: {style.fill: "#AED6F1"; style.border-radius: 6}
+  event: {style.fill: "#FAD7A0"}
+  store: {shape: cylinder; style.fill: "#A9DFBF"}
+}
+
+clients: Clients {
+  mobile: Mobile Client {class: client}
+  web: Web Client {class: client}
+  admin: Admin Portal {class: client}
+}
+
+gateway: API Gateway {style.fill: "#D7BDE2"}
+
+services: Microservices {
+  user: User Service {class: service}
+  order: Order Service {class: service}
+  product: Product Service {class: service}
+  payment: Payment Service {class: service}
+}
+
+events: Event Layer {
+  kafka: Kafka {shape: queue; class: event}
+  notif: Notification {class: event}
+}
+
+stripe: Stripe API {shape: cloud; style.fill: "#F1948A"}
+
+storage: Storage {
+  userdb: User DB {class: store}
+  orderdb: Order DB {class: store}
+  productdb: Product DB {class: store}
+  redis: Redis Cache {class: store; style.fill: "#F9E79F"}
+}
+
+clients.mobile -> gateway
+clients.web -> gateway
+clients.admin -> gateway
+
+gateway -> services.user
+gateway -> services.order
+gateway -> services.product
+gateway -> services.payment
+
+services.user -> storage.userdb
+services.order -> storage.orderdb
+services.product -> storage.productdb
+services.payment -> storage.redis
+
+services.order -> events.kafka: events
+events.kafka -> events.notif
+services.payment -> stripe: charge

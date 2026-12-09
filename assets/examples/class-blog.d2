@@ -1,0 +1,54 @@
+title: "Blog Domain Model" {
+  shape: text
+  near: top-center
+  style.font-size: 28
+  style.bold: true
+}
+
+direction: right
+
+User: {
+  shape: class
+  +id: UUID
+  +name: String
+  +email: String
+  +register()
+}
+
+Post: {
+  shape: class
+  +id: UUID
+  +title: String
+  +body: Text
+  +publish()
+}
+
+Comment: {
+  shape: class
+  +id: UUID
+  +body: Text
+  +createdAt: DateTime
+}
+
+Tag: {
+  shape: class
+  +id: UUID
+  +label: String
+}
+
+User -> Post: authors {
+  source-arrowhead: 1
+  target-arrowhead: "*"
+}
+Post -> Comment: has {
+  source-arrowhead: 1
+  target-arrowhead: "*"
+}
+User -> Comment: writes {
+  source-arrowhead: 1
+  target-arrowhead: "*"
+}
+Post -> Tag: tagged {
+  source-arrowhead: "*"
+  target-arrowhead: "*"
+}
